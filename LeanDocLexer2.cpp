@@ -212,7 +212,7 @@ LineTok Lexer::classify(const QString& line, int lineNo)
         }
     }
 
-    // unordered list: *+ followed by space
+    // unordered list: *+ followed by space, or single '-' followed by space
     {
         int n = leadingRun(s, '*', 6);
         if( n >= 1 && n < s.size() && s[n].isSpace() ) {
@@ -220,11 +220,19 @@ LineTok Lexer::classify(const QString& line, int lineNo)
             return t;
         }
     }
+    if( s.size() >= 2 && s[0] == '-' && s[1].isSpace() ) {
+        t.kind = LineTok::T_UL_ITEM;
+        return t;
+    }
 
-    // ordered list: .+ followed by space
+    // ordered list: .+ followed by space, or single lowercase letter + '.' + space
     {
         int n = leadingRun(s, '.', 6);
         if( n >= 1 && n < s.size() && s[n].isSpace() ) {
+            t.kind = LineTok::T_OL_ITEM;
+            return t;
+        }
+        if( s.size() >= 3 && s[0] >= 'a' && s[0] <= 'z' && s[1] == '.' && s[2].isSpace() ) {
             t.kind = LineTok::T_OL_ITEM;
             return t;
         }

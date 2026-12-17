@@ -1,5 +1,4 @@
 QT       += core
-
 QT       -= gui
 
 TARGET = leandoc
@@ -8,22 +7,11 @@ CONFIG   -= app_bundle
 
 TEMPLATE = app
 
+include(leandoc.pri)
+
 HEADERS += \
-    LeanDocAst2.h \
-    LeanDocLexer2.h \
-    LeanDocParser2.h \
-    LeanDocPreprocessor.h \
-    LeanDocTypstGen.h \
-    LeanDocValidator.h
+    LeanDocTypstGen.h
 
 SOURCES += \
     LeanDoc2Typst.cpp \
-    LeanDocAst2.cpp \
-    LeanDocLexer2.cpp \
-    LeanDocParser2.cpp \
-    LeanDocPreprocessor.cpp \
-    LeanDocTypstGen.cpp \
-    LeanDocValidator.cpp
-
-
-
+    LeanDocTypstGen.cpp

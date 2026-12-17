@@ -205,7 +205,7 @@ static int findSmartQuoteClose(const QString& s, int open)
 
 static inline bool isEscapable(QChar c)
 {
-    static const QString set = "*_`^~#[]{}<>\\+.:|";
+    static const QString set = "*_`^~#[]{}<>\\+.:|()";
     return set.contains(c);
 }
 static const int inlineDelimCount = (int)(sizeof(inlineDelims) / sizeof(inlineDelims[0]));
@@ -220,6 +220,14 @@ static int matchInlineDelim(const QString& s, int i, int* close)
                 ? findConstrainedClose(s, i, dl.open[0])
                 : findDelim(s, i + dl.openLen, dl.close, dl.closeLen);
         if( j > i + dl.openLen) {
+            if( dl.kind == Node::K_Superscript || dl.kind == Node::K_Subscript ) {
+                bool hasSpace = false;
+                for( int k = i + dl.openLen; k < j; ++k ) {
+                    if( s[k].isSpace() ) { hasSpace = true; break; }
+                }
+                if( hasSpace )
+                    continue;
+            }
             *close = j;
             return d;
         }
@@ -479,9 +487,27 @@ Node* Parser::parseDocument()
     return doc;
 }
 
+static bool isAuthorToken(const QString& w)
+{
+    if( w.isEmpty() )
+        return false;
+    bool hasLetter = false;
+    for( int i = 0; i < w.size(); ++i ) {
+        const QChar c = w[i];
+        if( c.isLetter() )
+            hasLetter = true;
+        else if( c.isDigit() || c == '_' || c == '-' || c == '.' || c == ',' ||
+                 c == ';' || c == '\'' || c == '(' || c == ')' )
+            ;
+        else
+            return false;
+    }
+    return hasLetter;
+}
+
 static bool looksLikeAuthorLine(const QString& s)
 {
-    // AuthorLine = LINE_START IDENTIFIER ( WHITESPACE+ IDENTIFIER )* [ WHITESPACE+ "<" EMAIL ">" ] LINE_END ;
+    // AuthorLine = LINE_START author-tokens [ WHITESPACE+ "<" EMAIL ">" ] LINE_END ;
     // strip optional <email> tail
     QString names = s;
     const int lt = names.indexOf('<');
@@ -489,12 +515,14 @@ static bool looksLikeAuthorLine(const QString& s)
         names = names.left(lt).trimmed();
     if( names.isEmpty())
         return false;
-    // must be one or more whitespace-separated identifiers
+    // do not mistake a revision line (vN.N...) for an author line
+    if( names.size() >= 2 && names[0] == 'v' && names[1].isDigit() )
+        return false;
     const QStringList words = names.split(' ', QString::SkipEmptyParts);
     if( words.isEmpty())
         return false;
     for( int i = 0; i < words.size(); ++i) {
-        if( !isValidIdentifier(words[i]))
+        if( !isAuthorToken(words[i]))
             return false;
     }
     return true;
@@ -521,10 +549,17 @@ void Parser::parseDocumentHeader(Node* doc)
             }
         }
 
-        // revision line: vN.N, optional date/remark
+        // revision line: vN.N[, date][, remark] or ISO date YYYY-MM-DD[, remark]
         if( la(0).kind == LineTok::T_TEXT) {
             const QString s = la(0).raw.trimmed();
-            if( s.size() >= 2 && s[0] == 'v' && s[1].isDigit()) {
+            const bool isIsoDate = s.size() >= 10 &&
+                s[0].isDigit() && s[1].isDigit() && s[2].isDigit() && s[3].isDigit() &&
+                s[4] == '-' && s[5].isDigit() && s[6].isDigit() &&
+                s[7] == '-' && s[8].isDigit() && s[9].isDigit();
+            if( isIsoDate ) {
+                doc->kv.insert("revisionLine", s);
+                take();
+            } else if( s.size() >= 2 && s[0] == 'v' && s[1].isDigit()) {
                 int i = 1;
                 while( i < s.size() && (s[i].isDigit() || s[i] == '.'))
                     ++i;
@@ -769,7 +804,9 @@ Node* Parser::parseParagraphOrLiteral(BlockMeta* m)
     p->meta = m;
 
     QStringList lines;
-    while( la(0).kind == LineTok::T_TEXT) {
+    while( la(0).kind == LineTok::T_TEXT ||
+           (!literal && !lines.isEmpty() && la(0).kind == LineTok::T_OL_ITEM &&
+            la(0).raw.trimmed().startsWith("... ")) ) {
         if( literal) {
             if( la(0).raw.isEmpty() || !la(0).raw[0].isSpace() )
                 break;
@@ -785,7 +822,8 @@ Node* Parser::parseParagraphOrLiteral(BlockMeta* m)
                 lines << s;
         }
         take();
-        if( terminatesParagraph(la(0).kind))
+        if( terminatesParagraph(la(0).kind) &&
+            !(!literal && la(0).kind == LineTok::T_OL_ITEM && la(0).raw.trimmed().startsWith("... ")) )
             break;
     }
 
@@ -926,6 +964,7 @@ Node* Parser::parseList(BlockMeta* m)
             item->level = c;
             item->name = sameLineDef.isEmpty() ? ts.left(ts.size()-c).trimmed()
                                                : ts.left(defPos-c).trimmed();
+            item->titleChildren = parseInlineContent(item->name, termTok.lineNo);
 
             // optional definition on the same or next line(s)
             if( !sameLineDef.isEmpty() ||
@@ -977,9 +1016,24 @@ Node* Parser::parseList(BlockMeta* m)
             break;
 
         LineTok itTok = take();
-        const QChar marker = ordered ? '.' : '*';
-        const int lvl = markerLevel(itTok.raw, marker);
-        QString payload = markerText(itTok.raw, marker);
+        const QString trimmedRaw = itTok.raw.trimmed();
+        int lvl = 1;
+        QString payload;
+        if( ordered && trimmedRaw.size() >= 3 &&
+            trimmedRaw[0] >= 'a' && trimmedRaw[0] <= 'z' &&
+            trimmedRaw[1] == '.' && trimmedRaw[2].isSpace() ) {
+            if( lst->children.isEmpty() ) {
+                lst->kv.insert("list-style", "loweralpha");
+                if( trimmedRaw[0] != 'a' )
+                    lst->kv.insert("start", QString::number(trimmedRaw[0].unicode() - 'a' + 1));
+            }
+            lvl = 1;
+            payload = trimmedRaw.mid(2).trimmed();
+        } else {
+            const QChar marker = ordered ? '.' : ((!trimmedRaw.isEmpty() && trimmedRaw[0] == '-') ? '-' : '*');
+            lvl = markerLevel(itTok.raw, marker);
+            payload = markerText(itTok.raw, marker);
+        }
 
         Node* item = new Node(Node::K_ListItem);
         item->pos = RowCol(itTok.lineNo, 1);
@@ -1012,6 +1066,14 @@ Node* Parser::parseList(BlockMeta* m)
         headPara->file = file;
         headPara->children = parseInlineContent(payload, itTok.lineNo);
         item->add(headPara);
+
+        // indented nested unordered list inside an ordered list item
+        if( ordered && la(0).kind == LineTok::T_UL_ITEM &&
+            !la(0).raw.isEmpty() && la(0).raw[0].isSpace() ) {
+            Node* nested = parseList(0);
+            if( nested )
+                item->add(nested);
+        }
 
         // list continuations (repeatable)
         skipBlankLines();
@@ -1148,9 +1210,9 @@ Node* Parser::parseTable(BlockMeta* m)
 
     // determine column count: cols attribute > header row boundary > first line cells
     int nCols = colsCount(m);
-    if( nCols <= 0 && firstBlankPos > 0)
+    if( nCols <= 0 && firstBlankPos > 0 && firstBlankPos < allCells.size() )
         nCols = firstBlankPos;
-    if( nCols <= 0 && firstLineCells > 1)
+    if( nCols <= 0 && firstLineCells > 0)
         nCols = firstLineCells;
     if( nCols <= 0)
         nCols = allCells.size(); // single-row table
@@ -1171,7 +1233,7 @@ Node* Parser::parseTable(BlockMeta* m)
     }
 
     // blank line after first row promotes it to header
-    if( firstBlankPos == nCols)
+    if( firstBlankPos == nCols && firstBlankPos < allCells.size() )
         t->kv.insert("header", "true");
 
     return t;
@@ -1388,6 +1450,15 @@ QList<Node*> Parser::parseInlineContentRec(const QString& s, int lineNo, int dep
             int j = i;
             while( j < s.size() && !s[j].isSpace() && s[j] != '[')
                 ++j;
+            while( j > i ) {
+                const QChar c = s[j-1];
+                if( c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' )
+                    --j;
+                else if( c == ')' && !s.mid(i, j-i-1).contains('(') )
+                    --j;
+                else
+                    break;
+            }
             Node* lk = new Node(Node::K_Link);
             lk->pos = RowCol(lineNo, 1);
             lk->file = file;
@@ -1508,7 +1579,21 @@ QList<Node*> Parser::parseInlineContentRec(const QString& s, int lineNo, int dep
                 if( dl.recurse)
                     n->children = parseInlineContentRec(inner, lineNo, depth+1);
                 else
-                    n->text = inner;
+                {
+                    QString txt = inner;
+                    if( dl.kind == Node::K_Monospace )
+                    {
+                        if( txt.contains("\\(") )
+                        {
+                            txt.replace("\\(C)", "(C)");
+                            txt.replace("\\(R)", "(R)");
+                            txt.replace("\\(TM)", "(TM)");
+                        }
+                        if( txt.contains("\\[[") )
+                            txt.replace("\\[[", "[[");
+                    }
+                    n->text = txt;
+                }
                 out.append(n);
                 i = j + dl.closeLen;
                 continue;

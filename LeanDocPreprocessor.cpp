@@ -46,7 +46,7 @@ void Preprocessor::collectDocAttrs(Node* doc)
     // AsciiDoc built-in character attributes; the document may redefine them
     static const char* const builtins[][2] = {
         { "nbsp", "\xC2\xA0" }, { "zwsp", "\xE2\x80\x8B" }, { "wj", "\xE2\x81\xA0" },
-        { "sp", " " }, { "empty", "" }, { "blank", "" }
+        { "sp", " " }, { "empty", "" }, { "blank", "" }, { "plus", "+" }
     };
     for( int i = 0; i < int(sizeof(builtins) / sizeof(builtins[0])); ++i) {
         const QString name = QString::fromLatin1(builtins[i][0]);
@@ -100,6 +100,16 @@ void Preprocessor::processNode(Node* n, int depth)
 
 void Preprocessor::substituteAttrRefs(Node* n)
 {
+    if( n->kind == Node::K_Section && n->name.contains(QLatin1Char('{')) ) {
+        QMap<QString, QString>::ConstIterator it = dattrs.constBegin();
+        for( ; it != dattrs.constEnd(); ++it )
+            n->name.replace(QLatin1Char('{') + it.key() + QLatin1Char('}'), it.value());
+    }
+    if( n->meta && n->meta->title.contains(QLatin1Char('{')) ) {
+        QMap<QString, QString>::ConstIterator it = dattrs.constBegin();
+        for( ; it != dattrs.constEnd(); ++it )
+            n->meta->title.replace(QLatin1Char('{') + it.key() + QLatin1Char('}'), it.value());
+    }
     substituteInlineList(n->children);
     substituteInlineList(n->titleChildren);
 }

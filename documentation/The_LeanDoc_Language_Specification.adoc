@@ -12,7 +12,7 @@
 
 === Version
 
-2026-11-13, work in progress
+2026-12-17, work in progress
 
 === Author
 
@@ -102,13 +102,13 @@ lines with at least one space. See <<Paragraphs>>.
 
 Text can be formatted inline using delimiter characters:
 
-* `\*bold*` for *bold*, `\_italic_` for _italic_, and +
+* `*bold*` for *bold*, `_italic_` for _italic_, and +
   text between backticks for `monospace`
-* `\^super^` for superscript, `\~sub~` for subscript
-* `\#highlight#` for highlighted text
+* `^super^` for superscript, `~sub~` for subscript
+* `#highlight#` for highlighted text
 
 For formatting within a word (e.g., making only the first letter bold),
-use doubled delimiters: `\**B**old` produces **B**old. See <<inline-formatting>>.
+use doubled delimiters: `**B**old` produces **B**old. See <<inline-formatting>>.
 
 === Lists
 
@@ -145,7 +145,7 @@ alignment, and header rows can be specified via attributes. See
 === Links and Cross-References
 
 URLs are auto-linked. Custom link text is added with `[text]` after the
-URL. Internal cross-references use `\<<anchorid>>` to link to anchors
+URL. Internal cross-references use `<<anchorid>>` to link to anchors
 defined with `[[anchorid]]`. See <<links-and-cross-references>>.
 
 === Images
@@ -296,13 +296,16 @@ DocumentHeader = DocumentTitle
 
 DocumentTitle  = LINE_START EQUALS WHITESPACE+ InlineContent LINE_END ;
 
-AuthorLine     = LINE_START IDENTIFIER ( WHITESPACE+ IDENTIFIER )*
+AuthorLine     = LINE_START AuthorToken ( WHITESPACE+ AuthorToken )*
                  [ WHITESPACE+ "<" EMAIL ">" ] LINE_END ;
+
+AuthorToken    = ( LETTER | DIGIT | "." | "-" | "'" | "(" | ")" | "," | "&" )+ ;
 
 EMAIL          = IDENTIFIER "@" IDENTIFIER ( "." IDENTIFIER )+ ;
 
-RevisionLine   = LINE_START "v" VERSION_NUMBER
-                 [ "," WHITESPACE* DATE ] LINE_END ;
+RevisionLine   = LINE_START ( "v" VERSION_NUMBER [ "," WHITESPACE* DATE ]
+                            | DATE )
+                 [ ":" WHITESPACE* ( ANY_CHAR - NEWLINE )+ ] LINE_END ;
 
 VERSION_NUMBER = DIGIT+ ( "." DIGIT+ )* ;
 DATE           = DIGIT DIGIT DIGIT DIGIT "-" DIGIT DIGIT "-" DIGIT DIGIT ;
@@ -316,9 +319,13 @@ DocumentBody   = ( Block | BLANK_LINE )* ;
 ....
 
 The document title is the only level-0 heading. It uses a single `=`
-followed by space and the title text. Author and revision lines
-immediately follow the title. Attribute lines (`:name: value`) set
-document-level variables that can be referenced later with `{name}`.
+followed by space and the title text; `{name}` attribute references in
+the title are substituted from document attributes. Author and revision
+lines immediately follow the title. Author tokens may include initials,
+punctuation, and parenthesized qualifiers (such as `(ed.)`). A revision
+line may start either with `vN.N` (optionally followed by a date) or
+directly with an ISO date (`YYYY-MM-DD`). Attribute lines (`:name: value`)
+set document-level variables that can be referenced later with `{name}`.
 
 Only comments and blank lines may precede the document title. Any
 other content before it means the document has no header, and its
@@ -544,13 +551,13 @@ List = UnorderedList | OrderedList | DescriptionList ;
 
 UnorderedList     = UnorderedListItem+ ;
 
-UnorderedListItem = LINE_START STAR{1..6} WHITESPACE+
+UnorderedListItem = LINE_START ( STAR{1..6} | "-" ) WHITESPACE+
                     InlineContent LINE_END
                     ListItemContinuation* ;
 
 OrderedList       = OrderedListItem+ ;
 
-OrderedListItem   = LINE_START DOT{1..6} WHITESPACE+
+OrderedListItem   = LINE_START ( DOT{1..6} | LOWER_ALPHA "." ) WHITESPACE+
                     InlineContent LINE_END
                     ListItemContinuation* ;
 
@@ -567,18 +574,24 @@ ListItemContinuation = LINE_START PLUS LINE_END
                        ( Paragraph | DelimitedBlock ) ;
 ....
 
-*Unordered lists* use `*` markers. The nesting level is determined by
-the number of asterisks: `*` for level 1, `**` for level 2, up to
-`******` for level 6. In practice, 2-3 levels suffice for most
-documents.
+*Unordered lists* use `*` markers, or a single `-` at level 1. The
+nesting level is determined by the number of asterisks: `*` (or `-`)
+for level 1, `**` for level 2, up to `******` for level 6. In practice,
+2-3 levels suffice for most documents.
 
 *Ordered lists* use `.` markers with the same nesting scheme: `.` for
-level 1, `..` for level 2, etc. Numbering is automatic.
+level 1, `..` for level 2, etc. Numbering is automatic. Explicit
+lowercase alphabetic markers (`a.`, `b.`, ..., `z.`) are also accepted
+and preserve the `loweralpha` list style (and may contain nested
+unordered items). A line starting with `...` followed by whitespace
+inside an already-open paragraph is treated as paragraph continuation
+text rather than a level-3 ordered list item.
 
 *Description lists* (also called definition lists) use `term::` syntax.
-The number of colons determines nesting depth: `::` for level 1, `:::`
-for level 2, `::::` for level 3. The definition follows on the same
-line or on the next line.
+Inline formatting inside `term` (such as monospace, bold, or italic) is
+parsed as `InlineContent`. The number of colons determines nesting
+depth: `::` for level 1, `:::` for level 2, `::::` for level 3. The
+definition follows on the same line or on the next line.
 
 ==== List Continuation
 
@@ -640,7 +653,11 @@ of the document is an error. Each cell starts with `|` and extends to
 the next unescaped `|`, also across line breaks: text on a line that
 does not start with `|` continues the last cell of the previous line
 (joined by a space). Use `\|` for a literal pipe in a cell.
-The first row is promoted to a header row if followed by a blank line.
+The first row is promoted to a header row if followed by a blank line
+(except when the blank line appears inside a multi-line final cell of a
+single-column table without an explicit `cols` attribute). Single-column
+multi-row tables without an explicit `cols` attribute keep one cell per
+row.
 
 Table behavior is controlled by attributes placed before the `|===`
 delimiter:
@@ -699,9 +716,9 @@ UnconstrainedHighlight = HASH{2} InlineContent HASH{2} ;
 SmartQuote = '"' BACKTICK InlineContent BACKTICK '"'
            | "'" BACKTICK InlineContent BACKTICK "'" ;
 
-(* These use plain text only -- no nested formatting *)
-Superscript = CARET ( ANY_CHAR - ( CARET | NEWLINE ) )+ CARET ;
-Subscript   = TILDE ( ANY_CHAR - ( TILDE | NEWLINE ) )+ TILDE ;
+(* These use plain text only -- no nested formatting and no whitespace *)
+Superscript = CARET ( ANY_CHAR - ( CARET | WHITESPACE | NEWLINE ) )+ CARET ;
+Subscript   = TILDE ( ANY_CHAR - ( TILDE | WHITESPACE | NEWLINE ) )+ TILDE ;
 
 CustomRole  = "[" "." IDENTIFIER "]"
               ( Bold | Italic | Monospace | Highlight
@@ -815,7 +832,9 @@ CrossReference = "<<" IDENTIFIER [ "," InlineContent ] ">>"
 ....
 
 *URL auto-linking*: Bare URLs starting with a known scheme are
-automatically converted to clickable links.
+automatically converted to clickable links. Trailing sentence
+punctuation (`.`, `,`, `;`, `:`, `!`, `?`, and unmatched `)`) is
+stripped from the link target and left as ordinary trailing text.
 
 *URL with text*: Appending `[text]` to a URL provides custom link text.
 The brackets contain link text only; link attributes (roles, target
@@ -837,14 +856,14 @@ target. Anchor IDs are case-sensitive. [[MyId]] and [[myid]] define
 distinct anchors. Cross-references must match the declared or derived
 ID exactly.
 
-*Cross-references*: `\<<id>>` links to an anchor within the same
-document. `\<<id, display text>>` provides custom display text.
+*Cross-references*: `<<id>>` links to an anchor within the same
+document. `<<id, display text>>` provides custom display text.
 The `xref:` macro form supports inter-document references:
 `xref:other-doc.adoc#section[text]`.
 
 ==== Cross-Reference Text
 
-The text rendered for a bare `\<<id>>` reference is controlled by the
+The text rendered for a bare `<<id>>` reference is controlled by the
 `:xrefstyle:` document attribute:
 
 * `short` (default) -- the target's number with its kind, e.g.
@@ -854,11 +873,11 @@ The text rendered for a bare `\<<id>>` reference is controlled by the
 
 A per-anchor override is available through the anchor's reference text:
 the optional second argument of a block or inline anchor
-(`\[[id, reference text]]`), the optional second argument of a
+(`[[id, reference text]]`), the optional second argument of a
 bibliography anchor (see <<special-sections>>), or the `reftext`
 attribute on the block metadata line (`[reftext="chapter 3"]`). When present, the reference text is rendered
-verbatim for every bare `\<<id>>` pointing at that anchor, regardless
-of `:xrefstyle:`. Explicit display text (`\<<id, display text>>`)
+verbatim for every bare `<<id>>` pointing at that anchor, regardless
+of `:xrefstyle:`. Explicit display text (`<<id, display text>>`)
 always takes precedence over both.
 
 The reference text may contain spaces, but the ID may not: IDs must
@@ -1001,7 +1020,7 @@ where content is split across files.
 Include directives are recognized outside of delimited blocks and inside
 listing blocks (`----`), where they pull external code into the listing
 verbatim (tag, tags and lines selection applies; leveloffset does not).
-Inside literal (`....`), passthrough (`++++`) and comment (`////`)
+Inside literal (`....`) and comment (`////`)
 blocks, `include::` lines are ordinary content and are not expanded, so
 these blocks can display include examples. Content pulled into a listing
 is inserted as-is; it is never scanned for nested includes or headings.
@@ -1223,6 +1242,11 @@ may redefine them.
 |`empty`, `blank`
 |empty text
 |
+
+|`plus`
+|`+`
+|literal plus sign
+
 |===
 
 For example, the following never breaks between the two words:
@@ -1232,7 +1256,7 @@ Simula{nbsp}I
 ....
 
 The other character replacement attributes of AsciiDoc (`lt`, `amp`,
-`plus` and so on) are not predefined; use the backslash escape (see
+and so on) are not predefined; use the backslash escape (see
 <<escape-mechanism>>) instead.
 
 ==== Behavioral Document Attributes
@@ -1271,6 +1295,16 @@ end it (see <<special-sections>>).
 |`xrefstyle`
 |`short`, `full`, `basic`
 |Rendering of bare cross-references (see <<links-and-cross-references>>).
+
+|`front-cover-image`
+|`image:path[...]`
+|Full-page cover image emitted before the title page in paged backends.
+
+|`title-logo-image`
+|`image:path[top=..., align=..., pdfwidth=...]`
+|Logo image rendered on the title page in paged backends (supporting
+`align` of `left`, `center`, or `right`, `pdfwidth`/`width`, and `top`
+offset).
 |===
 
 Any attribute name not in this vocabulary is a *user attribute*: it is
@@ -1286,10 +1320,10 @@ typographic equivalents:
 * `(C)` to (C) (copyright)
 * `(R)` to (R) (registered)
 * `(TM)` to (TM) (trademark)
-* `\->` to -> (right arrow)
-* `\=>` to => (double right arrow)
-* `\<-` to <- (left arrow)
-* `\...` to ... (ellipsis)
+* `->` to -> (right arrow)
+* `=>` to => (double right arrow)
+* `<-` to <- (left arrow)
+* `...` to ... (ellipsis)
 * `--` within text to -- (em dash, only when surrounded by spaces
   or at word boundaries -- not at line start where `--` is an open
   block delimiter)
@@ -1306,9 +1340,11 @@ from being interpreted as markup:
 ....
 
 The rule is simple and uniform: `\` + any character from the set
-`* _ ` ^ ~ # [ ] { } < > \ + . : |` produces that character literally.
-A backslash before any other character is itself literal (`C:\temp`
-needs no escaping).
+`* _ ` ^ ~ # [ ] { } < > \ + . : | ( )` produces that character
+literally. A backslash before any other character is itself literal
+(`C:\temp` needs no escaping). Inside inline monospace spans, escaped
+AsciiDoc replacements (`\\(C)`, `\\(R)`, `\\(TM)`) and escaped anchor
+brackets (`\\[[`) are also unescaped to `(C)`, `(R)`, `(TM)`, and `[[`.
 
 NOTE: This is simpler than AsciiDoc's escaping rules, where the
 behavior depends on context. In LeanDoc, the backslash escape always
@@ -1338,8 +1374,6 @@ text in brackets, or with the ID if there is none (`[taoup]` and
 `[GoF 1994]` above). A bare cross-reference to the entry renders the
 same text without brackets.
 
-The following roles are supported:
-
 The following section roles are supported; any other role on a section
 is a validation error:
 
@@ -1348,9 +1382,20 @@ is a validation error:
   `[[[id]]] text` syntax)
 * `[glossary]` -- term definitions (use description list format)
 * `[index]` -- auto-generated index
-* `[abstract]` -- document abstract or summary
+* `[abstract]` -- unnumbered front-matter abstract (in TOC and bookmarks;
+  placed before the TOC in paged backends)
+* `[dedication]` -- unnumbered front-matter dedication (in TOC and
+  bookmarks; placed before the TOC in paged backends)
+* `[preface]` -- unnumbered front-matter preface (in TOC and bookmarks)
+* `[colophon]` -- unnumbered front-matter colophon (excluded from TOC
+  and bookmarks)
 * `[appendix]` -- appendix (see <<Parts>> for the numbering scheme)
 * `[discrete]` -- discrete heading (see below)
+
+Subsections nested inside an unnumbered front-matter section
+(`[abstract]`, `[dedication]`, or `[preface]`) remain unnumbered and
+nest under their parent section in the table of contents and PDF
+bookmarks.
 
 ==== Discrete Headings
 
@@ -1851,7 +1896,7 @@ how.
 |Identical
 |
 
-|Cross-references (`\<<id>>`)
+|Cross-references (`<<id>>`)
 |Identical
 |
 

@@ -432,6 +432,7 @@ static bool isSectionRole(const QString& role)
     // the closed vocabulary of section roles per spec
     return role == "part" || role == "bibliography" || role == "appendix" ||
            role == "glossary" || role == "index" || role == "abstract" ||
+           role == "preface" || role == "dedication" || role == "colophon" ||
            role == "discrete";
 }
 
@@ -468,7 +469,7 @@ void Validator::checkRoleContext(const Node* n)
             if( !isSectionRole(role)) {
                 error(n->file, n->pos.row, "unknown section role '" + role +
                       "'; valid roles are part, bibliography, glossary, "
-                      "index, abstract, appendix, discrete");
+                      "index, abstract, preface, dedication, colophon, appendix, discrete");
                 continue;
             }
             if( role == "part" && n->level != 2) // '==' sections carry level 2
